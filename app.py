@@ -1,7 +1,7 @@
 import threading
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import Flask, render_template_string, jsonify, request, session, redirect, url_for, send_from_directory
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -17,7 +17,6 @@ app.secret_key = os.environ.get('SECRET_KEY', 'super_secreto_random_key_dev')
 
 # CONFIGURACIÓN
 DB_FILE = "base_datos.json"
-SCHEDULER_FILE = "config_scheduler.json"
 ADMIN_USER = os.environ.get('ADMIN_USER', "ALEJSALAZAR")
 ADMIN_PASS = os.environ.get('ADMIN_PASS', "Aj17694$sr448")
 
@@ -40,11 +39,12 @@ URLS = {
 CATEGORIES_KEYS = ["all", "deals", "top", "series", "one", "pc"]
 
 # ==========================================
-# 1. GESTIÓN DE DATOS Y CONFIGURACIÓN
+# 1. GESTIÓN DE DATOS
 # ==========================================
 def init_db():
     if not os.path.exists(DB_FILE):
-        structure = { key: {"date": "Sin datos", "type": "-", "count": 0, "games": []} for key in CATEGORIES_KEYS }
+        # Eliminamos el campo 'type' ya que no se usa
+        structure = { key: {"date": "Sin datos", "count": 0, "games": []} for key in CATEGORIES_KEYS }
         with open(DB_FILE, 'w', encoding='utf-8') as f:
             json.dump(structure, f)
 
@@ -55,7 +55,7 @@ def load_db():
             return json.load(f)
     except: return {}
 
-def update_db(category, new_games, update_type="Manual"):
+def update_db(category, new_games):
     data = load_db()
     current_list = data.get(category, {}).get("games", [])
     game_map = {g['titulo']: g for g in current_list}
@@ -70,7 +70,7 @@ def update_db(category, new_games, update_type="Manual"):
     
     data[category] = {
         "date": datetime.now().strftime("%d/%m/%Y %H:%M"),
-        "type": update_type,
+        # 'type' eliminado
         "count": len(final_list),
         "games": final_list
     }
@@ -79,30 +79,6 @@ def update_db(category, new_games, update_type="Manual"):
         json.dump(data, f, ensure_ascii=False, indent=4)
         
     return len(final_list), count_new
-
-# --- GESTIÓN DEL SCHEDULER ---
-def load_scheduler_config():
-    default_config = {
-        "frequency": "daily",
-        "time": "12:00",
-        "days": ["0","1","2","3","4","5","6"],
-        "categories": CATEGORIES_KEYS
-    }
-    
-    if not os.path.exists(SCHEDULER_FILE):
-        with open(SCHEDULER_FILE, 'w', encoding='utf-8') as f:
-            json.dump(default_config, f)
-        return default_config
-    
-    try:
-        with open(SCHEDULER_FILE, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except:
-        return default_config
-
-def save_scheduler_config(config):
-    with open(SCHEDULER_FILE, 'w', encoding='utf-8') as f:
-        json.dump(config, f, indent=4)
 
 # ==========================================
 # 2. VISTAS HTML
@@ -205,7 +181,6 @@ HTML_LOGIN = """
     <meta charset="UTF-8">
     <title>Acceso Admin</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <style>
         body { background-color: #121212; color: white; height: 100vh; display: flex; align-items: center; justify-content: center; }
         .login-card { background: #1f1f1f; padding: 40px; border-radius: 10px; border: 1px solid #333; width: 100%; max-width: 400px; }
@@ -217,14 +192,13 @@ HTML_LOGIN = """
 </head>
 <body>
     <div class="login-card">
-        <h3 class="text-center mb-4 text-success"><i class="bi bi-shield-lock-fill"></i> Panel Admin</h3>
+        <h3 class="text-center mb-4 text-success">Panel Admin</h3>
         {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
         <form method="POST">
             <div class="mb-3"><label>Usuario</label><input type="text" name="username" class="form-control bg-dark text-white border-secondary" required></div>
             <div class="mb-3"><label>Contraseña</label><input type="password" name="password" class="form-control bg-dark text-white border-secondary" required></div>
             <button type="submit" class="btn-xbox">INGRESAR</button>
         </form>
-        
         <a href="/" class="btn-back"><i class="bi bi-arrow-left"></i> Regresar al Inicio</a>
     </div>
 </body>
@@ -250,20 +224,15 @@ HTML_ADMIN = """
         .warning-box { display: none; background: #dc3545; color: white; padding: 15px; border-radius: 8px; font-weight: bold; text-align: center; border: 2px solid #ff6b6b; animation: pulse 2s infinite; }
         @keyframes pulse { 0% {transform: scale(1);} 50% {transform: scale(1.02);} 100% {transform: scale(1);} }
         
-        .status-card { background: #252525; border-left: 5px solid #555; padding: 15px; margin-bottom: 10px; border-radius: 5px; display: flex; justify-content: space-between; align-items: center; }
-        .status-card.auto { border-left-color: #ffc107; }
-        .status-card.manual { border-left-color: #0d6efd; }
+        .status-card { background: #252525; border-left: 5px solid #107c10; padding: 15px; margin-bottom: 10px; border-radius: 5px; display: flex; justify-content: space-between; align-items: center; transition: 0.3s; }
         .sc-title { font-weight: bold; font-size: 1.1rem; color: white; }
         .sc-info { color: #ccc; font-size: 0.9rem; }
-        .badge-type { font-size: 0.8rem; padding: 5px 10px; border-radius: 4px; color: black; font-weight: bold; }
-        .badge-manual { background: #0d6efd; color: white; }
-        .badge-auto { background: #ffc107; }
-
-        /* SCHEDULER STYLES */
-        .scheduler-card { background-color: #252525; border: 1px solid #444; border-radius: 10px; padding: 20px; margin-bottom: 30px; }
-        .day-check-label { cursor: pointer; user-select: none; margin-right: 15px; color: #aaa; }
-        .day-check-input:checked + .day-check-label { color: #107c10; font-weight: bold; }
-        .cat-check-label { color: #fff; font-size: 0.9rem; }
+        
+        /* ESTILO PARA ALERTA DE +7 DIAS */
+        .status-card.outdated { border-left-color: #dc3545; border: 2px solid #dc3545; }
+        .status-card.outdated .sc-title { color: #ff6b6b; font-weight: 800; }
+        .status-card.outdated .sc-info { color: #ff6b6b; font-weight: bold; }
+        .status-card.outdated i { color: #ff6b6b; }
     </style>
 </head>
 <body>
@@ -273,7 +242,7 @@ HTML_ADMIN = """
             <a href="/" class="btn btn-outline-light btn-sm">Salir</a>
         </div>
         
-        <div class="card bg-dark border-secondary p-3 mb-4">
+        <div class="card bg-dark border-secondary p-3 mb-5">
             <h5 class="text-success mb-3"><i class="bi bi-play-circle"></i> Actualización Manual</h5>
             
             <div class="row">
@@ -314,124 +283,22 @@ HTML_ADMIN = """
             <div id="result-area" class="mt-3 text-center text-white fw-bold"></div>
         </div>
 
-        <div class="scheduler-card">
-            <h5 class="text-white mb-3 border-bottom border-secondary pb-2"><i class="bi bi-calendar-week"></i> Configuración de Actualización Automática</h5>
-            
-            <form id="scheduler-form">
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <label class="text-muted small">Frecuencia:</label>
-                        <select class="form-select bg-dark text-white border-secondary" id="sched-freq">
-                            <option value="daily">Diaria</option>
-                            <option value="weekly">Semanal</option>
-                            <option value="monthly">Mensual</option>
-                        </select>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="text-muted small">Hora de Ejecución:</label>
-                        <input type="time" class="form-control bg-dark text-white border-secondary" id="sched-time" value="12:00">
-                    </div>
-                </div>
-
-                <div class="mb-3">
-                    <label class="text-muted small d-block mb-2">Días Habilitados:</label>
-                    <div class="d-flex flex-wrap">
-                        <div class="form-check me-3"><input class="form-check-input day-check-input" type="checkbox" id="d0" value="0"><label class="form-check-label day-check-label" for="d0">Lun</label></div>
-                        <div class="form-check me-3"><input class="form-check-input day-check-input" type="checkbox" id="d1" value="1"><label class="form-check-label day-check-label" for="d1">Mar</label></div>
-                        <div class="form-check me-3"><input class="form-check-input day-check-input" type="checkbox" id="d2" value="2"><label class="form-check-label day-check-label" for="d2">Mié</label></div>
-                        <div class="form-check me-3"><input class="form-check-input day-check-input" type="checkbox" id="d3" value="3"><label class="form-check-label day-check-label" for="d3">Jue</label></div>
-                        <div class="form-check me-3"><input class="form-check-input day-check-input" type="checkbox" id="d4" value="4"><label class="form-check-label day-check-label" for="d4">Vie</label></div>
-                        <div class="form-check me-3"><input class="form-check-input day-check-input" type="checkbox" id="d5" value="5"><label class="form-check-label day-check-label" for="d5">Sáb</label></div>
-                        <div class="form-check me-3"><input class="form-check-input day-check-input" type="checkbox" id="d6" value="6"><label class="form-check-label day-check-label" for="d6">Dom</label></div>
-                    </div>
-                </div>
-
-                <div class="mb-3">
-                    <label class="text-muted small d-block mb-2">Bases de Datos a Actualizar:</label>
-                    <div class="row g-2">
-                        <div class="col-6 col-md-4"><div class="form-check"><input class="form-check-input cat-check" type="checkbox" id="c-all" value="all" checked><label class="form-check-label cat-check-label" for="c-all">Todos</label></div></div>
-                        <div class="col-6 col-md-4"><div class="form-check"><input class="form-check-input cat-check" type="checkbox" id="c-deals" value="deals" checked><label class="form-check-label cat-check-label" for="c-deals">Ofertas</label></div></div>
-                        <div class="col-6 col-md-4"><div class="form-check"><input class="form-check-input cat-check" type="checkbox" id="c-top" value="top" checked><label class="form-check-label cat-check-label" for="c-top">Top Pagos</label></div></div>
-                        <div class="col-6 col-md-4"><div class="form-check"><input class="form-check-input cat-check" type="checkbox" id="c-series" value="series" checked><label class="form-check-label cat-check-label" for="c-series">Series X|S</label></div></div>
-                        <div class="col-6 col-md-4"><div class="form-check"><input class="form-check-input cat-check" type="checkbox" id="c-one" value="one" checked><label class="form-check-label cat-check-label" for="c-one">Xbox One</label></div></div>
-                        <div class="col-6 col-md-4"><div class="form-check"><input class="form-check-input cat-check" type="checkbox" id="c-pc" value="pc" checked><label class="form-check-label cat-check-label" for="c-pc">PC</label></div></div>
-                    </div>
-                </div>
-
-                <div class="text-end">
-                    <button type="button" class="btn btn-outline-success btn-sm" onclick="saveScheduler()">
-                        <i class="bi bi-save"></i> Guardar Programación
-                    </button>
-                </div>
-            </form>
-        </div>
-
-        <h5 class="mb-3 text-white border-bottom border-secondary pb-2">Estado Actual de Datos</h5>
-        <div id="db-status-container" class="mb-5">
+        <h5 class="mb-3 text-white border-bottom border-secondary pb-2">Estado de Base de Datos</h5>
+        <div id="db-status-container" class="mb-3">
             <div class="text-center text-muted">Leyendo...</div>
         </div>
+        <div class="text-end small text-muted">* <span style="color:#ff6b6b; font-weight:bold;">Rojo</span> indica sin actualización por +7 días.</div>
     </div>
 
     <script>
         document.addEventListener("DOMContentLoaded", () => {
             loadStatus();
-            loadScheduler();
         });
 
         const NAMES = {
             "all": "TODOS LOS JUEGOS", "deals": "OFERTAS", "top": "TOP PAGOS",
             "series": "XBOX SERIES X|S", "one": "XBOX ONE", "pc": "PC WINDOWS"
         };
-
-        // --- FUNCIONES SCHEDULER ---
-        function loadScheduler() {
-            fetch('/api/scheduler_config')
-                .then(res => res.json())
-                .then(data => {
-                    document.getElementById('sched-freq').value = data.frequency;
-                    document.getElementById('sched-time').value = data.time;
-                    
-                    // Dias
-                    document.querySelectorAll('.day-check-input').forEach(cb => cb.checked = false);
-                    data.days.forEach(d => {
-                        const el = document.getElementById('d'+d);
-                        if(el) el.checked = true;
-                    });
-
-                    // Categorias
-                    document.querySelectorAll('.cat-check').forEach(cb => cb.checked = false);
-                    data.categories.forEach(c => {
-                        const el = document.getElementById('c-'+c);
-                        if(el) el.checked = true;
-                    });
-                });
-        }
-
-        function saveScheduler() {
-            const freq = document.getElementById('sched-freq').value;
-            const time = document.getElementById('sched-time').value;
-            
-            const days = [];
-            document.querySelectorAll('.day-check-input:checked').forEach(cb => days.push(cb.value));
-            
-            const cats = [];
-            document.querySelectorAll('.cat-check:checked').forEach(cb => cats.push(cb.value));
-
-            fetch('/api/save_scheduler', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    frequency: freq,
-                    time: time,
-                    days: days,
-                    categories: cats
-                })
-            })
-            .then(res => res.json())
-            .then(data => {
-                alert("Programación guardada. Se aplicará en el próximo ciclo.");
-            });
-        }
 
         // --- FUNCIONES EXISTENTES ---
         function loadStatus() {
@@ -441,18 +308,46 @@ HTML_ADMIN = """
                     const container = document.getElementById('db-status-container');
                     let html = '';
                     const keys = ["all", "deals", "top", "series", "one", "pc"];
+                    
                     keys.forEach(key => {
                         const val = data[key] || {};
-                        const date = val.date || "Sin Datos";
+                        const dateStr = val.date || "Sin Datos";
                         const count = val.count || 0;
-                        const type = val.type || "-";
-                        const typeClass = type === 'Automática' ? 'auto' : 'manual';
-                        const badgeClass = type === 'Automática' ? 'badge-auto' : 'badge-manual';
+                        
+                        let isOutdated = false;
+                        
+                        // Lógica de alerta 7 días (168 horas)
+                        if (dateStr !== "Sin Datos" && dateStr !== "-") {
+                            // dateStr formato: "DD/MM/YYYY HH:MM"
+                            const [dPart, tPart] = dateStr.split(' ');
+                            if (dPart && tPart) {
+                                const [day, month, year] = dPart.split('/');
+                                const [hour, minute] = tPart.split(':');
+                                
+                                // Crear fecha. Nota: Mes en JS es 0-11
+                                const lastUpdate = new Date(year, month - 1, day, hour, minute);
+                                const now = new Date();
+                                
+                                // Diferencia en milisegundos -> horas
+                                const diffHours = (now - lastUpdate) / (1000 * 60 * 60);
+                                
+                                if (diffHours > 168) {
+                                    isOutdated = true;
+                                }
+                            }
+                        }
+
+                        const statusClass = isOutdated ? 'outdated' : '';
+                        
                         html += `
-                            <div class="status-card ${typeClass}">
-                                <div><div class="sc-title">${NAMES[key]}</div>
-                                <div class="sc-info"><i class="bi bi-clock"></i> ${date} &nbsp;|&nbsp; <i class="bi bi-controller"></i> ${count} Juegos</div></div>
-                                <div class="badge-type ${badgeClass}">${type}</div>
+                            <div class="status-card ${statusClass}">
+                                <div>
+                                    <div class="sc-title">${NAMES[key]}</div>
+                                    <div class="sc-info">
+                                        <i class="bi bi-clock"></i> ${dateStr} &nbsp;|&nbsp; 
+                                        <i class="bi bi-controller"></i> ${count} Juegos
+                                    </div>
+                                </div>
                             </div>`;
                     });
                     container.innerHTML = html;
@@ -471,7 +366,7 @@ HTML_ADMIN = """
             const cat = document.getElementById('cat-select').value;
             let pages = document.getElementById('page-slider').value;
             if (pages == 21) pages = 200; 
-            if(!confirm(`¿Iniciar actualización?`)) return;
+            if(!confirm(`¿Iniciar actualización manual?`)) return;
             document.getElementById('btn-run').disabled = true;
             document.getElementById('progress-container').style.display = 'block';
             document.getElementById('result-area').innerText = "";
@@ -528,9 +423,24 @@ DASHBOARD_HTML = """
         
         .card-game { background: var(--card); border: 1px solid #444; height: 100%; transition: 0.2s; display: block; text-decoration: none; color: inherit; }
         .card-game:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: 0 5px 15px rgba(16,124,16,0.3); color: inherit; }
-        .card-game img { height: 177px; width: 100%; object-fit: contain; background-color: #000; }
+        
+        /* AJUSTE IMAGEN COMPLETA */
+        .card-game img { 
+            height: 177px; 
+            width: 100%; 
+            object-fit: contain; /* Muestra imagen entera */
+            background-color: #000; /* Fondo negro si la imagen no llena el cuadro */
+        }
+        
+        /* AJUSTE TITULO EN NEGRITA */
+        .card-title { 
+            font-weight: 800 !important; /* Negrita forzada */
+            font-size: 1rem;
+            margin-bottom: 5px;
+            color: inherit;
+        }
+
         .price { color: var(--accent); font-weight: bold; font-size: 1.1rem; }
-        .card-title { font-weight: 800; font-size: 1rem; margin-bottom: 5px; color: inherit; }
         
         /* BOTONES DE PAGINACIÓN */
         .btn-page { background: var(--card); color: var(--accent); font-weight: bold; border: 1px solid var(--accent); margin: 0 2px; }
@@ -557,11 +467,14 @@ DASHBOARD_HTML = """
         <a href="/" class="btn btn-outline-secondary w-100 mb-3 btn-sm"><i class="bi bi-arrow-left"></i> Volver al Inicio</a>
 
         <div class="filters-container">
+            
             <div class="mb-3">
                 <label class="small fw-bold opacity-75">Buscar:</label>
-                <input type="text" id="search-input" class="form-control form-control-sm mt-1" placeholder="Nombre del juego..." style="background-color: white; color: black; border-color: #555;">
+                <input type="text" id="search-input" class="form-control form-control-sm mt-1" 
+                       placeholder="Nombre del juego..." 
+                       style="background-color: white; color: black; border-color: #555;">
             </div>
-            
+
             <div class="mb-3">
                 <label class="small fw-bold opacity-75">Juegos por página:</label>
                 <select id="items-per-page" class="form-select form-select-sm mt-1" style="background-color: white; color: black; border-color: #555;">
@@ -598,7 +511,10 @@ DASHBOARD_HTML = """
         </div>
 
         <div class="row row-cols-2 row-cols-md-5 g-3" id="grid"></div>
-        <nav class="mt-5"><ul class="pagination justify-content-center" id="pagination-controls"></ul></nav>
+        
+        <nav class="mt-5">
+            <ul class="pagination justify-content-center" id="pagination-controls"></ul>
+        </nav>
     </div>
 
     <script>
@@ -609,13 +525,17 @@ DASHBOARD_HTML = """
         let currentPage = 1;
         let itemsPerPage = 20; 
         
-        const titles = { 'all': 'TODOS', 'deals': 'OFERTAS', 'top': 'TOP PAGOS', 'series': 'SERIES X|S', 'one': 'XBOX ONE', 'pc': 'PC WINDOWS' };
+        const titles = { 
+            'all': 'TODOS', 'deals': 'OFERTAS', 'top': 'TOP PAGOS',
+            'series': 'SERIES X|S', 'one': 'XBOX ONE', 'pc': 'PC WINDOWS'
+        };
         document.getElementById('sidebar-title').innerText = titles[cat] || 'BIBLIOTECA';
 
         if (['all', 'series', 'one', 'pc'].includes(cat)) {
             document.getElementById('hide-free-container').style.display = 'block';
         }
 
+        // Lógica de tema persistente
         let isLight = localStorage.getItem('theme') === 'light';
         function applyTheme() {
             document.body.classList.toggle('light', isLight);
@@ -635,19 +555,32 @@ DASHBOARD_HTML = """
             });
 
         function renderFilters() {
-            const ranges = [{max:25000, l:"$0 - $25k"}, {max:50000, l:"$25k - $50k"}, {max:75000, l:"$50k - $75k"}, {max:100000, l:"$75k - $100k"}, {max:125000, l:"$100k - $125k"}, {max:150000, l:"$125k - $150k"}, {max:9999999, l:"Más de $150k"}, {max: -1, l: "Todos"}];
+            const ranges = [
+                {max:25000, l:"$0 - $25k"}, {max:50000, l:"$25k - $50k"}, 
+                {max:75000, l:"$50k - $75k"}, {max:100000, l:"$75k - $100k"}, 
+                {max:125000, l:"$100k - $125k"}, {max:150000, l:"$125k - $150k"}, 
+                {max:9999999, l:"Más de $150k"}, {max: -1, l: "Todos"}
+            ];
             const div = document.getElementById('price-filters');
-            div.innerHTML = ranges.map((r,i) => `<div class="form-check"><input class="form-check-input" type="radio" name="pf" id="pf${i}" value="${r.max}" ${r.max===-1?'checked':''} onchange="render()"><label class="form-check-label small" for="pf${i}">${r.l}</label></div>`).join('');
+            div.innerHTML = ranges.map((r,i) => `
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="pf" id="pf${i}" value="${r.max}" ${r.max===-1?'checked':''} onchange="render()">
+                    <label class="form-check-label small" for="pf${i}">${r.l}</label>
+                </div>
+            `).join('');
         }
 
         function render() {
             const radio = document.querySelector('input[name="pf"]:checked');
             if(!radio) return;
             const maxP = parseFloat(radio.value);
+            
             const allRadios = Array.from(document.querySelectorAll('input[name="pf"]'));
             const idx = allRadios.indexOf(radio);
             let minP = 0;
-            if (idx > 0 && allRadios[idx-1].value != -1) minP = parseFloat(allRadios[idx-1].value) + 0.01;
+            if (idx > 0 && allRadios[idx-1].value != -1) {
+                minP = parseFloat(allRadios[idx-1].value) + 0.01;
+            }
 
             const sort = document.getElementById('sort-sel').value;
             const hideFreeCheck = document.getElementById('hide-free-check');
@@ -655,8 +588,13 @@ DASHBOARD_HTML = """
             const searchText = document.getElementById('search-input').value.toLowerCase();
             
             filteredGames = games.filter(g => {
+                // 1. Buscador
                 if (searchText && !g.titulo.toLowerCase().includes(searchText)) return false;
+
+                // 2. Filtro Gratis
                 if (['all', 'series', 'one', 'pc'].includes(cat) && hideFree && g.precio_num === 0) return false;
+                
+                // 3. Filtro Precio
                 if (maxP === -1) return true; 
                 if (maxP === 9999999) return g.precio_num > 150000;
                 return g.precio_num >= minP && g.precio_num <= maxP;
@@ -670,7 +608,11 @@ DASHBOARD_HTML = """
 
         function renderGrid() {
             const grid = document.getElementById('grid');
-            if(filteredGames.length === 0) { grid.innerHTML = "<div class='col-12 text-center text-muted'>Sin resultados.</div>"; document.getElementById('pagination-controls').innerHTML = ""; return; }
+            if(filteredGames.length === 0) { 
+                grid.innerHTML = "<div class='col-12 text-center text-muted'>Sin resultados.</div>"; 
+                document.getElementById('pagination-controls').innerHTML = "";
+                return; 
+            }
             
             const start = (currentPage - 1) * itemsPerPage;
             const end = start + itemsPerPage;
@@ -687,6 +629,7 @@ DASHBOARD_HTML = """
                     </a>
                 </div>
             `).join('');
+
             renderPagination();
         }
 
@@ -694,13 +637,25 @@ DASHBOARD_HTML = """
             const totalPages = Math.ceil(filteredGames.length / itemsPerPage);
             const nav = document.getElementById('pagination-controls');
             if(totalPages <= 1) { nav.innerHTML = ''; return; }
-            let html = `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}"><button class="page-link btn-page" onclick="changePage(${currentPage - 1})">«</button></li>`;
+
+            let html = '';
+            html += `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}">
+                        <button class="page-link btn-page" onclick="changePage(${currentPage - 1})">«</button>
+                     </li>`;
+
             for(let i = 1; i <= totalPages; i++) {
                 if (i === 1 || i === totalPages || (i >= currentPage - 1 && i <= currentPage + 1)) {
-                    html += `<li class="page-item"><button class="page-link btn-page ${i === currentPage ? 'active' : ''}" onclick="changePage(${i})">${i}</button></li>`;
-                } else if (i === currentPage - 2 || i === currentPage + 2) { html += `<li class="page-item disabled"><span class="page-link btn-page">...</span></li>`; }
+                    html += `<li class="page-item">
+                                <button class="page-link btn-page ${i === currentPage ? 'active' : ''}" onclick="changePage(${i})">${i}</button>
+                             </li>`;
+                } else if (i === currentPage - 2 || i === currentPage + 2) {
+                     html += `<li class="page-item disabled"><span class="page-link btn-page">...</span></li>`;
+                }
             }
-            html += `<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}"><button class="page-link btn-page" onclick="changePage(${currentPage + 1})">»</button></li>`;
+
+            html += `<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}">
+                        <button class="page-link btn-page" onclick="changePage(${currentPage + 1})">»</button>
+                     </li>`;
             nav.innerHTML = html;
         }
 
@@ -712,10 +667,23 @@ DASHBOARD_HTML = """
         }
 
         document.getElementById('search-input').addEventListener('input', () => { currentPage=1; render(); });
-        if(document.getElementById('hide-free-check')) document.getElementById('hide-free-check').addEventListener('change', () => { currentPage=1; render(); });
+        
+        if(document.getElementById('hide-free-check')) {
+            document.getElementById('hide-free-check').addEventListener('change', () => { currentPage=1; render(); });
+        }
         document.getElementById('sort-sel').addEventListener('change', () => { currentPage=1; render(); });
-        document.getElementById('items-per-page').addEventListener('change', (e) => { itemsPerPage = parseInt(e.target.value); currentPage = 1; render(); });
-        document.getElementById('theme-icon').addEventListener('click', () => { isLight = !isLight; localStorage.setItem('theme', isLight ? 'light' : 'dark'); applyTheme(); });
+        
+        document.getElementById('items-per-page').addEventListener('change', (e) => {
+            itemsPerPage = parseInt(e.target.value);
+            currentPage = 1;
+            render(); 
+        });
+
+        document.getElementById('theme-icon').addEventListener('click', () => {
+            isLight = !isLight;
+            localStorage.setItem('theme', isLight ? 'light' : 'dark');
+            applyTheme();
+        });
     </script>
 </body>
 </html>
@@ -735,11 +703,11 @@ def get_chrome_options():
     options.add_argument('--log-level=3')
     return options
 
-def run_scraper(category, max_pages, update_type="Manual"):
+def run_scraper(category, max_pages):
     global SCAN_STATUS
     SCAN_STATUS['is_running'] = True
     SCAN_STATUS['percent'] = 0
-    SCAN_STATUS['message'] = f"Iniciando escaneo {update_type}..."
+    SCAN_STATUS['message'] = f"Iniciando escaneo..."
 
     url = URLS.get(category, URLS["all"])
     
@@ -848,34 +816,6 @@ def run_scraper(category, max_pages, update_type="Manual"):
     unique = {f"{x['titulo']}{x['precio_num']}": x for x in juegos}.values()
     return list(unique)
 
-# SCHEDULER
-def auto_scheduler():
-    print("Iniciando Scheduler en segundo plano...")
-    while True:
-        try:
-            now = datetime.now()
-            current_time = now.strftime("%H:%M")
-            weekday = str(now.weekday())
-            
-            config = load_scheduler_config()
-            should_run = False
-            
-            if current_time == config["time"] and now.second < 5:
-                if weekday in config["days"]:
-                    should_run = True
-            
-            if should_run:
-                print(f"⏰ Ejecutando SCHEDULER: {current_time}")
-                for cat in config["categories"]:
-                    print(f" -> Actualizando {cat}...")
-                    g = run_scraper(cat, 20, "Automática")
-                    update_db(cat, g, "Automática")
-                time.sleep(61)
-        except Exception as e:
-            print(f"Error en scheduler: {e}")
-            
-        time.sleep(1)
-
 # ==========================================
 # 4. RUTAS FLASK
 # ==========================================
@@ -923,8 +863,8 @@ def api_update():
     pages = int(request.args.get('pages', 5))
     
     def task():
-        games = run_scraper(cat, pages, "Manual")
-        update_db(cat, games, "Manual")
+        games = run_scraper(cat, pages)
+        update_db(cat, games)
 
     threading.Thread(target=task).start()
     
@@ -934,18 +874,7 @@ def api_update():
 def api_progress():
     return jsonify(SCAN_STATUS)
 
-@app.route('/api/scheduler_config')
-def get_scheduler_config():
-    return jsonify(load_scheduler_config())
-
-@app.route('/api/save_scheduler', methods=['POST'])
-def api_save_scheduler():
-    if not session.get('logged_in'): return jsonify({"error": "Unauthorized"}), 403
-    config = request.json
-    save_scheduler_config(config)
-    return jsonify({"status": "ok"})
-
+# INICIO DEL SERVIDOR
 if __name__ == '__main__':
-    threading.Thread(target=auto_scheduler, daemon=True).start()
     port = int(os.environ.get("PORT", 5000))
     app.run(host='0.0.0.0', port=port, debug=False)
