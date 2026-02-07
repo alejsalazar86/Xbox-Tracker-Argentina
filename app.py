@@ -1,5 +1,4 @@
 import threading
-import webbrowser
 import json
 import os
 from datetime import datetime
@@ -13,13 +12,14 @@ import time
 import re
 
 app = Flask(__name__)
-app.secret_key = 'super_secreto_random_key'
+# En producción, usa una variable de entorno
+app.secret_key = os.environ.get('SECRET_KEY', 'super_secreto_random_key_dev')
 
 # CONFIGURACIÓN
 DB_FILE = "base_datos.json"
 SCHEDULER_FILE = "config_scheduler.json"
-ADMIN_USER = "ALEJSALAZAR"
-ADMIN_PASS = "Aj17694$sr448"
+ADMIN_USER = os.environ.get('ADMIN_USER', "ALEJSALAZAR")
+ADMIN_PASS = os.environ.get('ADMIN_PASS', "Aj17694$sr448")
 
 # Estado global del escáner
 SCAN_STATUS = {
@@ -83,10 +83,10 @@ def update_db(category, new_games, update_type="Manual"):
 # --- GESTIÓN DEL SCHEDULER ---
 def load_scheduler_config():
     default_config = {
-        "frequency": "daily", # daily, weekly, monthly
+        "frequency": "daily",
         "time": "12:00",
-        "days": ["0","1","2","3","4","5","6"], # 0=Lunes, 6=Domingo (Todos por defecto)
-        "categories": ["all", "deals", "top", "series", "one", "pc"] # Todas por defecto
+        "days": ["0","1","2","3","4","5","6"],
+        "categories": CATEGORIES_KEYS
     }
     
     if not os.path.exists(SCHEDULER_FILE):
@@ -205,22 +205,27 @@ HTML_LOGIN = """
     <meta charset="UTF-8">
     <title>Acceso Admin</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
     <style>
         body { background-color: #121212; color: white; height: 100vh; display: flex; align-items: center; justify-content: center; }
         .login-card { background: #1f1f1f; padding: 40px; border-radius: 10px; border: 1px solid #333; width: 100%; max-width: 400px; }
-        .btn-xbox { background: #107c10; color: white; border: none; width: 100%; padding: 10px; border-radius: 5px; font-weight: bold; }
+        .btn-xbox { background: #107c10; color: white; border: none; width: 100%; padding: 10px; border-radius: 5px; font-weight: bold; transition: 0.3s; }
+        .btn-xbox:hover { background: #0d630d; }
+        .btn-back { background: transparent; border: 1px solid #555; color: #ccc; width: 100%; padding: 10px; border-radius: 5px; font-weight: bold; text-decoration: none; display: block; text-align: center; margin-top: 15px; transition: 0.3s; }
+        .btn-back:hover { background: #333; color: white; border-color: #777; }
     </style>
 </head>
 <body>
     <div class="login-card">
-        <h3 class="text-center mb-4 text-success">Panel Administrador</h3>
+        <h3 class="text-center mb-4 text-success"><i class="bi bi-shield-lock-fill"></i> Panel Admin</h3>
         {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
         <form method="POST">
             <div class="mb-3"><label>Usuario</label><input type="text" name="username" class="form-control bg-dark text-white border-secondary" required></div>
             <div class="mb-3"><label>Contraseña</label><input type="password" name="password" class="form-control bg-dark text-white border-secondary" required></div>
             <button type="submit" class="btn-xbox">INGRESAR</button>
-            <a href="/" class="d-block text-center mt-3 text-muted text-decoration-none">Volver al Inicio</a>
         </form>
+        
+        <a href="/" class="btn-back"><i class="bi bi-arrow-left"></i> Regresar al Inicio</a>
     </div>
 </body>
 </html>
@@ -523,24 +528,9 @@ DASHBOARD_HTML = """
         
         .card-game { background: var(--card); border: 1px solid #444; height: 100%; transition: 0.2s; display: block; text-decoration: none; color: inherit; }
         .card-game:hover { border-color: var(--accent); transform: translateY(-3px); box-shadow: 0 5px 15px rgba(16,124,16,0.3); color: inherit; }
-        
-        /* AJUSTE IMAGEN COMPLETA */
-        .card-game img { 
-            height: 177px; 
-            width: 100%; 
-            object-fit: contain; /* Muestra imagen entera */
-            background-color: #000; /* Fondo negro si la imagen no llena el cuadro */
-        }
-        
-        /* AJUSTE TITULO EN NEGRITA */
-        .card-title { 
-            font-weight: 800 !important; /* Negrita forzada */
-            font-size: 1rem;
-            margin-bottom: 5px;
-            color: inherit;
-        }
-
+        .card-game img { height: 177px; width: 100%; object-fit: contain; background-color: #000; }
         .price { color: var(--accent); font-weight: bold; font-size: 1.1rem; }
+        .card-title { font-weight: 800; font-size: 1rem; margin-bottom: 5px; color: inherit; }
         
         /* BOTONES DE PAGINACIÓN */
         .btn-page { background: var(--card); color: var(--accent); font-weight: bold; border: 1px solid var(--accent); margin: 0 2px; }
@@ -567,14 +557,11 @@ DASHBOARD_HTML = """
         <a href="/" class="btn btn-outline-secondary w-100 mb-3 btn-sm"><i class="bi bi-arrow-left"></i> Volver al Inicio</a>
 
         <div class="filters-container">
-            
             <div class="mb-3">
                 <label class="small fw-bold opacity-75">Buscar:</label>
-                <input type="text" id="search-input" class="form-control form-control-sm mt-1" 
-                       placeholder="Nombre del juego..." 
-                       style="background-color: white; color: black; border-color: #555;">
+                <input type="text" id="search-input" class="form-control form-control-sm mt-1" placeholder="Nombre del juego..." style="background-color: white; color: black; border-color: #555;">
             </div>
-
+            
             <div class="mb-3">
                 <label class="small fw-bold opacity-75">Juegos por página:</label>
                 <select id="items-per-page" class="form-select form-select-sm mt-1" style="background-color: white; color: black; border-color: #555;">
@@ -611,10 +598,7 @@ DASHBOARD_HTML = """
         </div>
 
         <div class="row row-cols-2 row-cols-md-5 g-3" id="grid"></div>
-        
-        <nav class="mt-5">
-            <ul class="pagination justify-content-center" id="pagination-controls"></ul>
-        </nav>
+        <nav class="mt-5"><ul class="pagination justify-content-center" id="pagination-controls"></ul></nav>
     </div>
 
     <script>
@@ -625,17 +609,13 @@ DASHBOARD_HTML = """
         let currentPage = 1;
         let itemsPerPage = 20; 
         
-        const titles = { 
-            'all': 'TODOS', 'deals': 'OFERTAS', 'top': 'TOP PAGOS',
-            'series': 'SERIES X|S', 'one': 'XBOX ONE', 'pc': 'PC WINDOWS'
-        };
+        const titles = { 'all': 'TODOS', 'deals': 'OFERTAS', 'top': 'TOP PAGOS', 'series': 'SERIES X|S', 'one': 'XBOX ONE', 'pc': 'PC WINDOWS' };
         document.getElementById('sidebar-title').innerText = titles[cat] || 'BIBLIOTECA';
 
         if (['all', 'series', 'one', 'pc'].includes(cat)) {
             document.getElementById('hide-free-container').style.display = 'block';
         }
 
-        // Lógica de tema persistente
         let isLight = localStorage.getItem('theme') === 'light';
         function applyTheme() {
             document.body.classList.toggle('light', isLight);
@@ -655,32 +635,19 @@ DASHBOARD_HTML = """
             });
 
         function renderFilters() {
-            const ranges = [
-                {max:25000, l:"$0 - $25k"}, {max:50000, l:"$25k - $50k"}, 
-                {max:75000, l:"$50k - $75k"}, {max:100000, l:"$75k - $100k"}, 
-                {max:125000, l:"$100k - $125k"}, {max:150000, l:"$125k - $150k"}, 
-                {max:9999999, l:"Más de $150k"}, {max: -1, l: "Todos"}
-            ];
+            const ranges = [{max:25000, l:"$0 - $25k"}, {max:50000, l:"$25k - $50k"}, {max:75000, l:"$50k - $75k"}, {max:100000, l:"$75k - $100k"}, {max:125000, l:"$100k - $125k"}, {max:150000, l:"$125k - $150k"}, {max:9999999, l:"Más de $150k"}, {max: -1, l: "Todos"}];
             const div = document.getElementById('price-filters');
-            div.innerHTML = ranges.map((r,i) => `
-                <div class="form-check">
-                    <input class="form-check-input" type="radio" name="pf" id="pf${i}" value="${r.max}" ${r.max===-1?'checked':''} onchange="render()">
-                    <label class="form-check-label small" for="pf${i}">${r.l}</label>
-                </div>
-            `).join('');
+            div.innerHTML = ranges.map((r,i) => `<div class="form-check"><input class="form-check-input" type="radio" name="pf" id="pf${i}" value="${r.max}" ${r.max===-1?'checked':''} onchange="render()"><label class="form-check-label small" for="pf${i}">${r.l}</label></div>`).join('');
         }
 
         function render() {
             const radio = document.querySelector('input[name="pf"]:checked');
             if(!radio) return;
             const maxP = parseFloat(radio.value);
-            
             const allRadios = Array.from(document.querySelectorAll('input[name="pf"]'));
             const idx = allRadios.indexOf(radio);
             let minP = 0;
-            if (idx > 0 && allRadios[idx-1].value != -1) {
-                minP = parseFloat(allRadios[idx-1].value) + 0.01;
-            }
+            if (idx > 0 && allRadios[idx-1].value != -1) minP = parseFloat(allRadios[idx-1].value) + 0.01;
 
             const sort = document.getElementById('sort-sel').value;
             const hideFreeCheck = document.getElementById('hide-free-check');
@@ -703,11 +670,7 @@ DASHBOARD_HTML = """
 
         function renderGrid() {
             const grid = document.getElementById('grid');
-            if(filteredGames.length === 0) { 
-                grid.innerHTML = "<div class='col-12 text-center text-muted'>Sin resultados.</div>"; 
-                document.getElementById('pagination-controls').innerHTML = "";
-                return; 
-            }
+            if(filteredGames.length === 0) { grid.innerHTML = "<div class='col-12 text-center text-muted'>Sin resultados.</div>"; document.getElementById('pagination-controls').innerHTML = ""; return; }
             
             const start = (currentPage - 1) * itemsPerPage;
             const end = start + itemsPerPage;
@@ -724,7 +687,6 @@ DASHBOARD_HTML = """
                     </a>
                 </div>
             `).join('');
-
             renderPagination();
         }
 
@@ -732,25 +694,13 @@ DASHBOARD_HTML = """
             const totalPages = Math.ceil(filteredGames.length / itemsPerPage);
             const nav = document.getElementById('pagination-controls');
             if(totalPages <= 1) { nav.innerHTML = ''; return; }
-
-            let html = '';
-            html += `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}">
-                        <button class="page-link btn-page" onclick="changePage(${currentPage - 1})">«</button>
-                     </li>`;
-
+            let html = `<li class="page-item ${currentPage === 1 ? 'disabled' : ''}"><button class="page-link btn-page" onclick="changePage(${currentPage - 1})">«</button></li>`;
             for(let i = 1; i <= totalPages; i++) {
                 if (i === 1 || i === totalPages || (i >= currentPage - 1 && i <= currentPage + 1)) {
-                    html += `<li class="page-item">
-                                <button class="page-link btn-page ${i === currentPage ? 'active' : ''}" onclick="changePage(${i})">${i}</button>
-                             </li>`;
-                } else if (i === currentPage - 2 || i === currentPage + 2) {
-                     html += `<li class="page-item disabled"><span class="page-link btn-page">...</span></li>`;
-                }
+                    html += `<li class="page-item"><button class="page-link btn-page ${i === currentPage ? 'active' : ''}" onclick="changePage(${i})">${i}</button></li>`;
+                } else if (i === currentPage - 2 || i === currentPage + 2) { html += `<li class="page-item disabled"><span class="page-link btn-page">...</span></li>`; }
             }
-
-            html += `<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}">
-                        <button class="page-link btn-page" onclick="changePage(${currentPage + 1})">»</button>
-                     </li>`;
+            html += `<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}"><button class="page-link btn-page" onclick="changePage(${currentPage + 1})">»</button></li>`;
             nav.innerHTML = html;
         }
 
@@ -762,31 +712,29 @@ DASHBOARD_HTML = """
         }
 
         document.getElementById('search-input').addEventListener('input', () => { currentPage=1; render(); });
-        
-        if(document.getElementById('hide-free-check')) {
-            document.getElementById('hide-free-check').addEventListener('change', () => { currentPage=1; render(); });
-        }
+        if(document.getElementById('hide-free-check')) document.getElementById('hide-free-check').addEventListener('change', () => { currentPage=1; render(); });
         document.getElementById('sort-sel').addEventListener('change', () => { currentPage=1; render(); });
-        
-        document.getElementById('items-per-page').addEventListener('change', (e) => {
-            itemsPerPage = parseInt(e.target.value);
-            currentPage = 1;
-            render(); 
-        });
-
-        document.getElementById('theme-icon').addEventListener('click', () => {
-            isLight = !isLight;
-            localStorage.setItem('theme', isLight ? 'light' : 'dark');
-            applyTheme();
-        });
+        document.getElementById('items-per-page').addEventListener('change', (e) => { itemsPerPage = parseInt(e.target.value); currentPage = 1; render(); });
+        document.getElementById('theme-icon').addEventListener('click', () => { isLight = !isLight; localStorage.setItem('theme', isLight ? 'light' : 'dark'); applyTheme(); });
     </script>
 </body>
 </html>
 """
 
 # ==========================================
-# 3. LOGICA SCRAPER + SCHEDULER
+# 3. LOGICA SCRAPER (MODIFICADA PARA SERVIDOR)
 # ==========================================
+def get_chrome_options():
+    options = webdriver.ChromeOptions()
+    options.add_argument('--headless=new') 
+    options.add_argument('--no-sandbox')
+    options.add_argument('--disable-dev-shm-usage')
+    options.add_argument('--disable-gpu')
+    options.add_argument('--window-size=1920,1080')
+    options.add_argument('user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
+    options.add_argument('--log-level=3')
+    return options
+
 def run_scraper(category, max_pages, update_type="Manual"):
     global SCAN_STATUS
     SCAN_STATUS['is_running'] = True
@@ -795,15 +743,16 @@ def run_scraper(category, max_pages, update_type="Manual"):
 
     url = URLS.get(category, URLS["all"])
     
-    options = webdriver.ChromeOptions()
-    options.add_argument('--headless=new') 
-    options.add_argument('--disable-blink-features=AutomationControlled')
-    options.add_argument('--log-level=3')
-    
-    driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
     juegos = []
+    driver = None
 
     try:
+        try:
+            service = Service(ChromeDriverManager().install())
+        except:
+            service = Service("/usr/bin/chromedriver")
+
+        driver = webdriver.Chrome(service=service, options=get_chrome_options())
         driver.get(url)
         time.sleep(3)
 
@@ -887,10 +836,10 @@ def run_scraper(category, max_pages, update_type="Manual"):
             except: continue
 
     except Exception as e: 
-        print(e)
+        print(f"Error Scraper: {e}")
         SCAN_STATUS['message'] = f"Error: {str(e)}"
     finally: 
-        driver.quit()
+        if driver: driver.quit()
 
     SCAN_STATUS['percent'] = 100
     SCAN_STATUS['message'] = "Guardando..."
@@ -901,36 +850,34 @@ def run_scraper(category, max_pages, update_type="Manual"):
 
 # SCHEDULER
 def auto_scheduler():
+    print("Iniciando Scheduler en segundo plano...")
     while True:
-        now = datetime.now()
-        current_time = now.strftime("%H:%M")
-        weekday = str(now.weekday()) # 0=Lunes, 6=Domingo
-        
-        config = load_scheduler_config()
-        
-        # Validar si toca ejecutar
-        should_run = False
-        
-        # 1. Validar Hora
-        if current_time == config["time"] and now.second < 5:
-            # 2. Validar Día de la Semana
-            if weekday in config["days"]:
-                # 3. Validar Frecuencia (Semanal/Mensual logic es más compleja, por ahora simplificamos a check diario si el dia está habilitado)
-                should_run = True
-        
-        if should_run:
-            print(f"⏰ Ejecutando SCHEDULER: {current_time}")
-            for cat in config["categories"]:
-                print(f" -> Actualizando {cat}...")
-                g = run_scraper(cat, 20, "Automática") # 20 paginas por defecto en auto
-                update_db(cat, g, "Automática")
+        try:
+            now = datetime.now()
+            current_time = now.strftime("%H:%M")
+            weekday = str(now.weekday())
             
-            time.sleep(61) # Evitar re-ejecución en el mismo minuto
+            config = load_scheduler_config()
+            should_run = False
+            
+            if current_time == config["time"] and now.second < 5:
+                if weekday in config["days"]:
+                    should_run = True
+            
+            if should_run:
+                print(f"⏰ Ejecutando SCHEDULER: {current_time}")
+                for cat in config["categories"]:
+                    print(f" -> Actualizando {cat}...")
+                    g = run_scraper(cat, 20, "Automática")
+                    update_db(cat, g, "Automática")
+                time.sleep(61)
+        except Exception as e:
+            print(f"Error en scheduler: {e}")
             
         time.sleep(1)
 
 # ==========================================
-# 4. RUTAS
+# 4. RUTAS FLASK
 # ==========================================
 
 @app.route('/')
@@ -954,7 +901,6 @@ def admin_panel():
 @app.route('/dashboard')
 def dashboard(): return render_template_string(DASHBOARD_HTML)
 
-# API
 @app.route('/local-img/<path:filename>')
 def custom_static(filename):
     return send_from_directory('.', filename)
@@ -976,10 +922,13 @@ def api_update():
     cat = request.args.get('cat')
     pages = int(request.args.get('pages', 5))
     
-    games = run_scraper(cat, pages, "Manual")
-    total, new_count = update_db(cat, games, "Manual")
+    def task():
+        games = run_scraper(cat, pages, "Manual")
+        update_db(cat, games, "Manual")
+
+    threading.Thread(target=task).start()
     
-    return jsonify({"status": "ok", "total": total, "new": new_count})
+    return jsonify({"status": "ok", "message": "Proceso iniciado en segundo plano"})
 
 @app.route('/api/progress')
 def api_progress():
@@ -996,11 +945,7 @@ def api_save_scheduler():
     save_scheduler_config(config)
     return jsonify({"status": "ok"})
 
-def open_browser():
-    time.sleep(1.5)
-    webbrowser.open("http://127.0.0.1:5000")
-
 if __name__ == '__main__':
-    threading.Thread(target=open_browser).start()
     threading.Thread(target=auto_scheduler, daemon=True).start()
-    app.run(debug=True, port=5000, use_reloader=False)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host='0.0.0.0', port=port, debug=False)
